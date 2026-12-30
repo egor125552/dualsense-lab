@@ -26,11 +26,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install native hidapi and Python deps
+      - name: Install Python deps (prebuilt macOS wheels)
         run: |
-          brew install hidapi || true
           python3 -m pip install --upgrade pip
-          python3 -m pip install -r requirements.txt pyinstaller
+          python3 -m pip install --only-binary=:all: -r requirements.txt
+          python3 -m pip install pyinstaller
 
       - name: Verify Python modules import cleanly
         run: |
