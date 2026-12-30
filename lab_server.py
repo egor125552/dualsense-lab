@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.0.1"
 GITHUB_REPO = "egor125552/dualsense-lab"
 IS_MAC = platform.system() == "Darwin"
 HOST = "127.0.0.1"
@@ -161,11 +161,16 @@ class WorkerSupervisor:
             arch = "arm64" if ("arm" in platform.machine().lower() or "aarch64" in platform.machine().lower()) else "x86_64"
             want = f"macos-{arch}.zip"
             dl_url = ""
+            fallback_url = ""
             for a in data.get("assets") or []:
                 nm = str(a.get("name") or "").lower()
                 if want in nm:
                     dl_url = str(a.get("browser_download_url") or "")
                     break
+                if "macos-x86_64.zip" in nm:
+                    fallback_url = str(a.get("browser_download_url") or "")
+            if not dl_url:
+                dl_url = fallback_url
             self.update_download_url = dl_url
 
             if _parse_ver(latest) > _parse_ver(APP_VERSION) and dl_url:
@@ -476,7 +481,7 @@ class WorkerSupervisor:
                 if k in d:
                     self.player_prefs[k] = d[k]
         elif path == "/api/engine":
-            for k in ("preset_id", "knock_level", "rattle_level", "flywheel_scale", "haptic_gain", "audio_gain", "chair_mode", "full_power", "require_clutch", "clutch_stiffness", "gas_stiffness"):
+            for k in ("preset_id", "knock_level", "rattle_level", "flywheel_scale", "haptic_gain", "audio_gain", "chair_mode", "full_power", "require_clutch", "clutch_stiffness", "gas_stiffness", "trigger_vib", "trigger_vib_strength"):
                 if k in d:
                     self.engine_prefs[k] = d[k]
         elif path == "/api/knock":

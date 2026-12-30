@@ -558,6 +558,8 @@ class EngineSimModule:
         self.require_clutch = False
         self.clutch_stiffness = 0.88
         self.gas_stiffness = 0.55
+        self.trigger_vib = True
+        self.trigger_vib_strength = 1.0
 
         self.state = "off"
         self.key_in = False
@@ -959,32 +961,68 @@ class EngineSimModule:
 
     def compute_hid_output(self):
         st = self.state
-        rpm = self.omega * 60.0 / (2 * math.pi)
+        rpm = max(0.0, self.omega * 60.0 / (2 * math.pi))
         p = ENGINE_PRESETS[self.preset_id]
-        vib_hz = max(12, min(85, int(rpm / 60.0 * p["cylinders"] * 0.5)))
+        # True cylinder firing frequency mapped to juicy DualSense trigger vibration band (10..78 Hz)
+        fire_hz = rpm / 60.0 * p["cylinders"] * 0.5
+        vib_hz = max(10, min(78, int(round(fire_hz * (1.05 if p["is_diesel"] else 0.85)))))
         cranking = st == "cranking"
+        stopping = st == "stopping"
         stalled = st == "stalled" and self.stall_timer > 0
+        running = st == "running"
+        tv_on = self.trigger_vib and self.trigger_vib_strength > 0.02
+        tvs = self.trigger_vib_strength
 
+        # Dynamic diesel punch boost (stronger at lugging/low RPM, revving, and high rattle/knock)
+        load_boost = 0.72 + 0.28 * self.throttle + 0.18 * min(1.0, self.hap_level)
         ls = self.clutch_stiffness
-        if ls <= 0.02:
-            tl = trig_off()
-        elif cranking or stalled:
-            a = max(2, min(8, int(round(ls * 8))))
-            tl = trig_vib_zones([0, max(1, a - 2), a, a, a, max(1, a - 1), 1, 1, 1, 0], 16 if stalled else 22)
-        else:
-            b = max(1, min(7, int(round(ls * 6))))
-            z = [0, max(1, b - 1), b, b, b, min(8, b + 2), min(8, b + 1), max(1, b - 1), max(1, b - 2), max(1, b - 2)]
-            tl = trig_vib_zones(z, vib_hz) if (self.hap_level > 0.35 and st == "running") else trig_feedback_zones(z)
-
         rs = self.gas_stiffness
-        if rs <= 0.02:
+
+        if st == "off" or st == "key_on":
+            tl = trig_off()
             tr = trig_off()
-        elif cranking:
-            a = max(2, min(7, int(round(rs * 7))))
-            tr = trig_vib_zones([0, 1] + [a] * 8, 20)
+        elif cranking or stalled:
+            a_l = max(4, min(8, int(round(max(0.65, ls) * tvs * 8.0))))
+            a_r = max(4, min(8, int(round(max(0.65, rs) * tvs * 8.0))))
+            hz_c = 15 if stalled else max(11, min(26, int(11 + rpm * 0.06)))
+            # Start right at zone 0 so triggers visibly/physically rattle & kick on starter!
+            tl = trig_vib_zones([a_l, a_l, a_l, a_l, max(2, a_l - 1), a_l, a_l, max(1, a_l - 2), 1, 0], hz_c) if tv_on else trig_feedback_zones([0, 2, a_l, a_l, a_l, a_l, 2, 1, 0, 0])
+            tr = trig_vib_zones([a_r, a_r, a_r, a_r, max(2, a_r - 1), a_r, a_r, max(1, a_r - 2), 1, 0], hz_c) if tv_on else trig_feedback_zones([0, 2, a_r, a_r, a_r, a_r, 2, 1, 0, 0])
+        elif running or (stopping and rpm > 25.0):
+            fade = 1.0 if running else min(1.0, rpm / max(120.0, p["idle"] * 0.55))
+            if tv_on:
+                # Full tractor trigger vibration starting at zone 0!
+                al = max(2, min(8, int(round(max(0.45, ls) * tvs * load_boost * fade * 8.0))))
+                ar = max(2, min(8, int(round(max(0.45, rs) * tvs * load_boost * fade * 8.0))))
+                # L2 keeps clutch bite hump around mid-travel while vibrating in sync with the engine!
+                zl = [
+                    al, al, al,
+                    min(8, al + 1), min(8, al + 1), min(8, al + 2),
+                    al, max(1, al - 1), max(1, al - 2), max(1, al - 2),
+                ]
+                # R2 ramps up progressive throttle punch + full tractor rattle right from zone 0!
+                zr = [
+                    ar, ar, ar,
+                    ar, min(8, ar + 1), min(8, ar + 1),
+                    min(8, ar + 1), min(8, ar + 2), min(8, ar + 2), max(2, ar),
+                ]
+                tl = trig_vib_zones(zl, vib_hz)
+                tr = trig_vib_zones(zr, vib_hz)
+            else:
+                if ls <= 0.02:
+                    tl = trig_off()
+                else:
+                    b = max(1, min(7, int(round(ls * 6))))
+                    zl = [0, max(1, b - 1), b, b, b, min(8, b + 2), min(8, b + 1), max(1, b - 1), max(1, b - 2), max(1, b - 2)]
+                    tl = trig_feedback_zones(zl)
+                if rs <= 0.02:
+                    tr = trig_off()
+                else:
+                    zr = [0] + [max(1, min(8, int(round((0.45 + 0.55 * (i / 9.0)) * rs * 8.0)))) for i in range(1, 10)]
+                    tr = trig_feedback_zones(zr)
         else:
-            z = [0] + [max(1, min(8, int(round((0.45 + 0.55 * (i / 9.0)) * rs * 8.0)))) for i in range(1, 10)]
-            tr = trig_vib_zones(z, vib_hz) if (self.hap_level > 0.45 and st == "running") else trig_feedback_zones(z)
+            tl = trig_off()
+            tr = trig_off()
 
         if st == "off":
             rgb = (20, 40, 120)
@@ -1021,6 +1059,8 @@ class EngineSimModule:
             "requireClutch": self.require_clutch,
             "clutchStiffness": round(self.clutch_stiffness, 2),
             "gasStiffness": round(self.gas_stiffness, 2),
+            "triggerVib": self.trigger_vib,
+            "triggerVibStrength": round(self.trigger_vib_strength, 2),
             "message": self.msg,
         }
 
@@ -1793,6 +1833,8 @@ class WorkerHTTPHandler(BaseHTTPRequestHandler):
                 if "require_clutch" in d: en.require_clutch = bool(d["require_clutch"])
                 if "clutch_stiffness" in d: en.clutch_stiffness = max(0.0, min(1.0, float(d["clutch_stiffness"])))
                 if "gas_stiffness" in d: en.gas_stiffness = max(0.0, min(1.0, float(d["gas_stiffness"])))
+                if "trigger_vib" in d: en.trigger_vib = bool(d["trigger_vib"])
+                if "trigger_vib_strength" in d: en.trigger_vib_strength = max(0.0, min(1.0, float(d["trigger_vib_strength"])))
                 if "web_clutch" in d: en.web_clutch = max(0.0, min(1.0, float(d["web_clutch"])))
                 if "web_throttle" in d: en.web_throttle = max(0.0, min(1.0, float(d["web_throttle"])))
                 act = d.get("action")

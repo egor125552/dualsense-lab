@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DualSense Lab v2.0 — 3 в 1 (Виброплеер, Трактор, Реактор стука)</title>
+  <title>DualSense Lab v2.0.1 — 3 в 1 (Виброплеер, Трактор, Реактор стука)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -87,7 +87,7 @@
 </head>
 <body>
   <header class="card">
-    <h1>DualSense Lab <span id="verTitle" style="font-size:16px;color:var(--accent)">v2.0.0</span></h1>
+    <h1>DualSense Lab <span id="verTitle" style="font-size:16px;color:var(--accent)">v2.0.1</span></h1>
     <p id="devInfo" class="muted">Подключение к DualSense…</p>
     <p id="updInfo" class="muted">Проверка обновлений…</p>
     <div id="warnBox" class="alert" hidden></div>
@@ -202,8 +202,10 @@
       <label>Громкость звука: <span id="enAudVal">85%</span> <input type="range" id="enAud" min="0" max="100" step="5" value="85"></label>
       <label>Жёсткость сцепления (L2): <span id="enClSVal">88%</span> <input type="range" id="enClS" min="0" max="100" step="5" value="88"></label>
       <label>Жёсткость газа (R2): <span id="enGaSVal">55%</span> <input type="range" id="enGaS" min="0" max="100" step="5" value="55"></label>
+      <label>Сила тряски курков в такт мотору: <span id="enTrVVal">100%</span> <input type="range" id="enTrV" min="0" max="100" step="5" value="100"></label>
     </div>
     <div class="row">
+      <label class="inline"><input type="checkbox" id="enTrigVib" checked> Курки L2/R2 вибрируют и трясутся в такт дизелю</label>
       <label class="inline"><input type="checkbox" id="enChair" checked> Режим «на стул» (синхрон обеих рукояток)</label>
       <label class="inline"><input type="checkbox" id="enFullPow" checked> На полную катушку (0 дБ максимум)</label>
       <label class="inline"><input type="checkbox" id="enReqCl"> Требовать выжатое сцепление (L2) для запуска и передач</label>
@@ -397,6 +399,8 @@
         $('enAud').value = Math.round(en.audioGain * 100); $('enAudVal').textContent = `${Math.round(en.audioGain * 100)}%`;
         $('enClS').value = Math.round(en.clutchStiffness * 100); $('enClSVal').textContent = `${Math.round(en.clutchStiffness * 100)}%`;
         $('enGaS').value = Math.round(en.gasStiffness * 100); $('enGaSVal').textContent = `${Math.round(en.gasStiffness * 100)}%`;
+        if (en.triggerVibStrength != null) { $('enTrV').value = Math.round(en.triggerVibStrength * 100); $('enTrVVal').textContent = `${Math.round(en.triggerVibStrength * 100)}%`; }
+        $('enTrigVib').checked = (en.triggerVib !== false);
         $('enChair').checked = !!en.chairMode; $('enFullPow').checked = !!en.fullPower; $('enReqCl').checked = !!en.requireClutch;
       }
 
@@ -499,6 +503,7 @@
     $('enPreset').onchange = (e) => post('/api/engine', { preset_id: e.target.value });
     $('enChair').onchange = (e) => post('/api/engine', { chair_mode: e.target.checked });
     $('enFullPow').onchange = (e) => post('/api/engine', { full_power: e.target.checked });
+    $('enTrigVib').onchange = (e) => post('/api/engine', { trigger_vib: e.target.checked });
     $('enReqCl').onchange = (e) => post('/api/engine', { require_clutch: e.target.checked });
     const hold = (id, dFn, uFn) => {
       const b = $(id);
@@ -517,6 +522,7 @@
     bindR('enAud', 'enAudVal', '/api/engine', 'audio_gain', 0.01, '%');
     bindR('enClS', 'enClSVal', '/api/engine', 'clutch_stiffness', 0.01, '%');
     bindR('enGaS', 'enGaSVal', '/api/engine', 'gas_stiffness', 0.01, '%');
+    bindR('enTrV', 'enTrVVal', '/api/engine', 'trigger_vib_strength', 0.01, '%');
 
     // Knock bindings
     $('knListen').onclick = () => post('/api/knock', { listening: !(st?.knock?.listening) });
