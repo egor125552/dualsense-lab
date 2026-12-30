@@ -1,0 +1,80 @@
+name: Build DualSense Lab for macOS
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install native hidapi and Python deps
+        run: |
+          brew install hidapi || true
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r requirements.txt pyinstaller
+
+      - name: Verify Python modules import cleanly
+        run: |
+          python3 -c "import numpy, scipy, sounddevice, hid, dualsense_hid, lab_server; print('ALL IMPORTS OK')"
+
+      - name: Build DualSense Lab.app with PyInstaller
+        run: |
+          pyinstaller \
+            --noconfirm \
+            --clean \
+            --windowed \
+            --name "DualSense Lab" \
+            --osx-bundle-identifier "com.egor.dualsenselab" \
+            --add-data "index.html:." \
+            --hidden-import hid \
+            --collect-all sounddevice \
+            --collect-all hid \
+            lab_server.py
+
+      - name: Add macOS microphone & USB permissions to Info.plist and ad-hoc sign
+        run: |
+          PLIST="dist/DualSense Lab.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string 'Нужен доступ к микрофону для режима Реактор стука по столу и вибро-зеркала голоса.'" "$PLIST" || true
+          /usr/libexec/PlistBuddy -c "Add :NSInputMonitoringUsageDescription string 'Нужен доступ к USB-контроллеру DualSense для адаптивных курков и акселерометра.'" "$PLIST" || true
+          codesign --force --deep --sign - "dist/DualSense Lab.app"
+
+      - name: Smoke-test built macOS .app binary
+        run: |
+          "dist/DualSense Lab.app/Contents/MacOS/DualSense Lab" --self-test
+
+      - name: Package distributable zip
+        run: |
+          mkdir -p release_pkg
+          cp -R "dist/DualSense Lab.app" release_pkg/
+          cp "ПРОЧИТАЙ_МЕНЯ.txt" release_pkg/
+          cd release_pkg
+          ditto -c -k --sequesterRsrc --keepParent "DualSense Lab.app" "../DualSense-Lab-macOS-${{ matrix.arch }}.zip"
+          zip -u "../DualSense-Lab-macOS-${{ matrix.arch }}.zip" "ПРОЧИТАЙ_МЕНЯ.txt"
+          cd ..
+          ls -lh "DualSense-Lab-macOS-${{ matrix.arch }}.zip"
+
+      - name: Upload macOS .app artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DualSense-Lab-macOS-${{ matrix.arch }}
+          path: DualSense-Lab-macOS-${{ matrix.arch }}.zip
+          retention-days: 30

@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DualSense Lab — 3 в 1 (Виброплеер, Трактор, Реактор стука)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f17;
+      --card: #151e2c;
+      --border: #2a3a54;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --text: #eef4fc;
+      --muted: #9eb1cc;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto;
+      padding: 16px;
+      max-width: 920px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    h1, h2 { margin: 0 0 10px 0; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 10px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .tab-btn {
+      flex: 1; min-width: 200px; padding: 12px 14px; border-radius: 10px;
+      border: 2px solid var(--border); background: #101723; color: var(--text);
+      font-size: 16px; font-weight: 700; cursor: pointer;
+    }
+    .tab-btn[aria-selected="true"] { background: var(--accent); color: #04131f; border-color: #fff; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+    .stat { background: #0e1521; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+    .stat span { display: block; font-size: 12px; color: var(--muted); }
+    .stat strong { font-size: 19px; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 15px; min-width: 230px; }
+    label.inline { flex-direction: row; align-items: center; gap: 8px; min-width: auto; }
+    button, select {
+      background: #22324c; color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 14px; font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    button.ok { background: var(--ok); color: #04180c; border-color: var(--ok); }
+    button.primary { background: var(--warn); color: #191003; border-color: var(--warn); }
+    button.danger { background: var(--danger); color: #fff; border-color: var(--danger); }
+    button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--warn); outline-offset: 2px; }
+    input[type="range"] { width: 240px; }
+    .muted { color: var(--muted); font-size: 14px; margin: 4px 0; }
+    [hidden] { display: none !important; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header class="card">
+    <h1>DualSense Lab — 3 в 1</h1>
+    <p id="devInfo" class="muted">Подключение к DualSense…</p>
+    <div class="row">
+      <button id="btnRescan" type="button">Обновить подключение DualSense</button>
+      <button id="btnQuit" type="button" class="danger">Закрыть программу</button>
+      <label class="inline"><input type="checkbox" id="chkSpeak"> Озвучивать изменения скринридером</label>
+    </div>
+  </header>
+
+  <div id="live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+  <nav class="tabs" role="tablist" aria-label="Режимы DualSense Lab">
+    <button id="tab-player" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-player" type="button">1. Виброплеер музыки</button>
+    <button id="tab-engine" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-engine" type="button">2. Трактор и ДВС (курки)</button>
+    <button id="tab-knock" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-knock" type="button">3. Реактор стука по столу</button>
+  </nav>
+
+  <!-- PANEL 1: MUSIC PLAYER -->
+  <section id="panel-player" class="card" role="tabpanel" aria-labelledby="tab-player">
+    <h2>4-канальный виброплеер музыки</h2>
+    <p id="plStatus" class="muted">Загрузите MP3, M4A, WAV или FLAC — музыка пойдёт в динамики Mac, а бас в катушки DualSense.</p>
+    <div class="row">
+      <label>Выберите аудиофайл <input type="file" id="plFile" accept="audio/*,.mp3,.m4a,.wav,.flac,.aiff,.ogg"></label>
+    </div>
+    <div class="row">
+      <button id="plPlay" type="button" class="ok">Играть / Пауза</button>
+      <button id="plStop" type="button">Стоп</button>
+      <button id="plTestChair" type="button" class="primary">Ультра-бабах на стул</button>
+      <button id="plTestL" type="button">Левая рукоятка</button>
+      <button id="plTestR" type="button">Правая рукоятка</button>
+      <label class="inline"><input type="checkbox" id="plLoop"> Повтор</label>
+    </div>
+    <div class="row">
+      <label>Позиция: <span id="plTime">00:00 / 00:00</span> <input type="range" id="plSeek" min="0" max="100" step="0.5" value="0"></label>
+      <label>Сила вибрации: <span id="plHapVal">160%</span> <input type="range" id="plHap" min="10" max="600" step="10" value="160"></label>
+      <label>Громкость музыки: <span id="plAudVal">85%</span> <input type="range" id="plAud" min="0" max="100" step="5" value="85"></label>
+      <label>Баланс: <span id="plBalVal">Центр</span> <input type="range" id="plBal" min="-100" max="100" step="10" value="0"></label>
+    </div>
+    <div class="row">
+      <label>Фильтр вибрации
+        <select id="plMode">
+          <option value="ultra" selected>УЛЬТРА-УДАР на стул (резонанс 88 Гц + моно)</option>
+          <option value="chair_sub">САБ-СИНТЕЗ на стул (+ суббас 56/78 Гц)</option>
+          <option value="bass">Мощный бас (25–160 Гц)</option>
+          <option value="detailed">Детальная гаптика (25–420 Гц)</option>
+          <option value="raw">Чистый сигнал без обрезки</option>
+        </select>
+      </label>
+      <label>Вывод звука
+        <select id="plRoute">
+          <option value="both" selected>Динамики Mac + вибрация в DualSense</option>
+          <option value="haptics_only">Только вибрация (тишина в динамиках)</option>
+          <option value="dualsense_all">Наушники в DualSense + вибрация</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <!-- PANEL 2: TRACTOR & ENGINE SIM -->
+  <section id="panel-engine" class="card" role="tabpanel" aria-labelledby="tab-engine" hidden>
+    <h2>Физический симулятор дизельного трактора и ДВС</h2>
+    <p id="enMsg" class="muted">Подключите DualSense по USB. Первый раз Крестик — ключ, затем зажмите L2 (сцепление) и держите Крестик (стартер). R2 — газ, L1/R1 — передачи, Треугольник — заглушить, Кружок — авто-сценарий.</p>
+    <div class="row">
+      <button id="enDemo" type="button" class="primary">Авто-сценарий: ключ → стартер → высокие → глушение</button>
+      <button id="enKey" type="button" class="ok">Ключ / Держать стартер (K)</button>
+      <button id="enStop" type="button" class="danger">Заглушить (X)</button>
+      <button id="enGDown" type="button">Передача −</button>
+      <button id="enGUp" type="button">Передача +</button>
+      <button id="enClutchBtn" type="button">Держать сцепление (C)</button>
+      <button id="enGasBtn" type="button">Держать газ (W)</button>
+    </div>
+    <div class="grid">
+      <div class="stat"><span>Состояние</span><strong id="enState">Заглушен</strong></div>
+      <div class="stat"><span>Обороты</span><strong id="enRpm">0 об/мин</strong></div>
+      <div class="stat"><span>Передача</span><strong id="enGear">N</strong></div>
+      <div class="stat"><span>Скорость</span><strong id="enSpd">0 км/ч</strong></div>
+      <div class="stat"><span>Сцепление (L2)</span><strong id="enCl">0%</strong></div>
+      <div class="stat"><span>Газ (R2)</span><strong id="enGa">0%</strong></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Тип двигателя
+        <select id="enPreset">
+          <option value="mtz_diesel">Трактор МТЗ «Беларус» (дизель, 4 цил.)</option>
+          <option value="old_2cyl">Старый дизель-трактор (2 цил., тяжёлый стук)</option>
+          <option value="petrol_car">Обычная бензиновая машина (4 цил.)</option>
+          <option value="v8_muscle">Бензиновый V8 (8 цил., рык)</option>
+        </select>
+      </label>
+      <label>Дизельный стук: <span id="enKnkVal">92%</span> <input type="range" id="enKnk" min="0" max="150" step="5" value="92"></label>
+      <label>Дребезг корпуса: <span id="enRatVal">85%</span> <input type="range" id="enRat" min="0" max="150" step="5" value="85"></label>
+      <label>Тяжесть маховика: <span id="enFlyVal">100%</span> <input type="range" id="enFly" min="50" max="200" step="5" value="100"></label>
+      <label>Сила вибрации: <span id="enHapVal">340%</span> <input type="range" id="enHap" min="20" max="600" step="10" value="340"></label>
+      <label>Громкость звука: <span id="enAudVal">85%</span> <input type="range" id="enAud" min="0" max="100" step="5" value="85"></label>
+      <label>Жёсткость сцепления (L2): <span id="enClSVal">88%</span> <input type="range" id="enClS" min="0" max="100" step="5" value="88"></label>
+      <label>Жёсткость газа (R2): <span id="enGaSVal">55%</span> <input type="range" id="enGaS" min="0" max="100" step="5" value="55"></label>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="enChair" checked> Режим «на стул» (синхрон обеих рукояток)</label>
+      <label class="inline"><input type="checkbox" id="enReqCl" checked> Требовать сцепление (L2) для запуска</label>
+    </div>
+  </section>
+
+  <!-- PANEL 3: KNOCK REACTOR -->
+  <section id="panel-knock" class="card" role="tabpanel" aria-labelledby="tab-knock" hidden>
+    <h2>Реактор стука по столу и джойстику</h2>
+    <p id="knMsg" class="muted">Постучи по столу или по корпусу DualSense — он жахнет в ответ! Крестик меняет режим, Кружок — ручной бабах, Треугольник — пауза.</p>
+    <div class="row">
+      <button id="knListen" type="button" class="ok">Слушать: ВКЛ</button>
+      <button id="knTest" type="button" class="primary">Тестовый БАБАХ</button>
+    </div>
+    <div class="row">
+      <label>Режим реакции
+        <select id="knMode">
+          <option value="seismic">1. Сейсмограф / Супер-бабах</option>
+          <option value="pingpong">2. Пинг-понг эхо (5 ударов лево-право)</option>
+          <option value="mimic">3. Повторюшка ритма</option>
+          <option value="reactor">4. Реактор-бомба (5 стуков → ВЗРЫВ!)</option>
+          <option value="ghost">5. Стук изнутри стола (призрак отвечает N раз)</option>
+          <option value="voice">6. Живое вибро-зеркало голоса и битбокса</option>
+        </select>
+      </label>
+      <label>Датчик стука
+        <select id="knSensor">
+          <option value="hybrid" selected>Гибрид: Микрофон + Акселерометр DualSense</option>
+          <option value="mic">Только микрофон</option>
+          <option value="imu">Только акселерометр DualSense (работает в шуме)</option>
+        </select>
+      </label>
+      <label>Микрофон <select id="knMic"></select></label>
+    </div>
+    <div class="grid">
+      <div class="stat"><span>Микрофон</span><strong id="knMicLv">0%</strong></div>
+      <div class="stat"><span>Удар IMU</span><strong id="knImuLv">0%</strong></div>
+      <div class="stat"><span>Стуков</span><strong id="knCnt">0</strong></div>
+      <div class="stat"><span>Заряд бомбы</span><strong id="knChg">0 / 5</strong></div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Чувствительность: <span id="knSensVal">58%</span> <input type="range" id="knSens" min="5" max="100" step="2" value="58"></label>
+      <label>Сила вибрации: <span id="knHapVal">420%</span> <input type="range" id="knHap" min="20" max="600" step="10" value="420"></label>
+      <label>Громкость баса Mac: <span id="knAudVal">45%</span> <input type="range" id="knAud" min="0" max="100" step="5" value="45"></label>
+      <label>Анти-эхо пауза: <span id="knBlkVal">230 мс</span> <input type="range" id="knBlk" min="80" max="600" step="10" value="230"></label>
+    </div>
+    <div class="row">
+      <label class="inline"><input type="checkbox" id="knChair" checked> Синхрон обеих рукояток (максимум удара)</label>
+    </div>
+  </section>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const STATE_RU = { off: "Заглушен", key_on: "Ключ в замке", cranking: "Стартер крутит", running: "Работает", stopping: "Глушится", stalled: "Заглох" };
+    let st = null;
+    let dragging = false;
+    let micsReady = false;
+    let lastSpeech = "";
+
+    function say(t) {
+      if ($('chkSpeak').checked && t && t !== lastSpeech) {
+        $('live').textContent = '';
+        setTimeout(() => { $('live').textContent = t; }, 15);
+      }
+      lastSpeech = t;
+    }
+
+    function fmt(sec) {
+      const s = Math.max(0, Math.floor(sec || 0));
+      return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+    }
+
+    async function post(url, body = {}) {
+      const r = await fetch(url, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body) });
+      const j = await r.json();
+      if (j.ok) render(j);
+      return j;
+    }
+
+    function switchTabUI(tab) {
+      for (const t of ['player', 'engine', 'knock']) {
+        $('tab-' + t).setAttribute('aria-selected', String(t === tab));
+        $('panel-' + t).hidden = (t !== tab);
+      }
+    }
+
+    function render(s) {
+      st = s;
+      switchTabUI(s.tab);
+      $('devInfo').textContent =
+        `ОС: ${s.platform} | Вибрация DualSense (4 кан.): ${s.dualsenseConnected ? s.dualsenseName : 'не найден (подключите по USB)'} | ` +
+        `Курки и IMU (USB HID): ${s.hidConnected ? 'подключены' : ('нет: ' + (s.hidError || 'отключено'))} | Динамики: ${s.speakerName}`;
+
+      // Player
+      const pl = s.player;
+      $('plPlay').textContent = pl.playing ? 'Пауза' : 'Играть / Пауза';
+      $('plTime').textContent = `${fmt(pl.position)} / ${fmt(pl.duration)}`;
+      if (pl.trackName) $('plStatus').textContent = `Трек: ${pl.trackName}`;
+      if (!dragging) {
+        $('plSeek').max = Math.max(1, pl.duration || 1);
+        $('plSeek').value = pl.position || 0;
+        $('plHap').value = Math.round(pl.hapticGain * 100); $('plHapVal').textContent = `${Math.round(pl.hapticGain * 100)}%`;
+        $('plAud').value = Math.round(pl.audioGain * 100); $('plAudVal').textContent = `${Math.round(pl.audioGain * 100)}%`;
+        $('plBal').value = Math.round(pl.balance * 100); $('plBalVal').textContent = pl.balance === 0 ? 'Центр' : `${Math.round(pl.balance * 100)}%`;
+        $('plMode').value = pl.mode; $('plRoute').value = pl.route; $('plLoop').checked = !!pl.loop;
+      }
+
+      // Engine
+      const en = s.engine;
+      $('enMsg').textContent = en.message;
+      if (s.tab === 'engine') say(en.message);
+      $('enState').textContent = STATE_RU[en.state] || en.state;
+      $('enRpm').textContent = `${en.rpm} об/мин`;
+      $('enGear').textContent = en.gear;
+      $('enSpd').textContent = `${en.speedKmh} км/ч`;
+      $('enCl').textContent = `${Math.round(en.clutch * 100)}%`;
+      $('enGa').textContent = `${Math.round(en.throttle * 100)}%`;
+      if (!dragging) {
+        $('enPreset').value = en.presetId;
+        $('enKnk').value = Math.round(en.knockLevel * 100); $('enKnkVal').textContent = `${Math.round(en.knockLevel * 100)}%`;
+        $('enRat').value = Math.round(en.rattleLevel * 100); $('enRatVal').textContent = `${Math.round(en.rattleLevel * 100)}%`;
+        $('enFly').value = Math.round(en.flywheelScale * 100); $('enFlyVal').textContent = `${Math.round(en.flywheelScale * 100)}%`;
+        $('enHap').value = Math.round(en.hapticGain * 100); $('enHapVal').textContent = `${Math.round(en.hapticGain * 100)}%`;
+        $('enAud').value = Math.round(en.audioGain * 100); $('enAudVal').textContent = `${Math.round(en.audioGain * 100)}%`;
+        $('enClS').value = Math.round(en.clutchStiffness * 100); $('enClSVal').textContent = `${Math.round(en.clutchStiffness * 100)}%`;
+        $('enGaS').value = Math.round(en.gasStiffness * 100); $('enGaSVal').textContent = `${Math.round(en.gasStiffness * 100)}%`;
+        $('enChair').checked = !!en.chairMode; $('enReqCl').checked = !!en.requireClutch;
+      }
+
+      // Knock
+      const kn = s.knock;
+      $('knMsg').textContent = kn.message;
+      if (s.tab === 'knock') say(kn.message);
+      $('knListen').textContent = kn.listening ? 'Слушать: ВКЛ' : 'Слушать: ПАУЗА';
+      $('knMicLv').textContent = `${Math.round(kn.micLevel * 100)}%`;
+      $('knImuLv').textContent = `${Math.round(kn.imuLevel * 100)}%`;
+      $('knCnt').textContent = String(kn.knockCount);
+      $('knChg').textContent = `${kn.charge} / 5`;
+      if (!micsReady && Array.isArray(s.mics) && s.mics.length) {
+        micsReady = true;
+        $('knMic').textContent = '';
+        for (const m of s.mics) {
+          const o = document.createElement('option');
+          o.value = String(m.idx); o.textContent = m.name;
+          $('knMic').appendChild(o);
+        }
+      }
+      if (!dragging) {
+        $('knMode').value = kn.mode; $('knSensor').value = kn.sensor;
+        if (s.micIdx != null) $('knMic').value = String(s.micIdx);
+        $('knSens').value = Math.round(kn.sensitivity * 100); $('knSensVal').textContent = `${Math.round(kn.sensitivity * 100)}%`;
+        $('knHap').value = Math.round(kn.hapticGain * 100); $('knHapVal').textContent = `${Math.round(kn.hapticGain * 100)}%`;
+        $('knAud').value = Math.round(kn.audioGain * 100); $('knAudVal').textContent = `${Math.round(kn.audioGain * 100)}%`;
+        $('knBlk').value = kn.blankMs; $('knBlkVal').textContent = `${kn.blankMs} мс`;
+        $('knChair').checked = !!kn.chairSync;
+      }
+    }
+
+    for (const t of ['player', 'engine', 'knock']) {
+      $('tab-' + t).onclick = () => post('/api/tab', { tab: t });
+    }
+    $('btnRescan').onclick = () => { micsReady = false; post('/api/rescan'); };
+    $('btnQuit').onclick = async () => {
+      await fetch('/api/quit', { method: 'POST' });
+      $('devInfo').textContent = 'Программа остановлена. Эту вкладку можно закрыть.';
+    };
+
+    function bindR(id, lid, url, key, sc, suf) {
+      const el = $(id);
+      el.addEventListener('pointerdown', () => dragging = true);
+      el.addEventListener('pointerup', () => dragging = false);
+      el.addEventListener('input', () => {
+        const v = Number(el.value);
+        $(lid).textContent = `${v}${suf}`;
+        post(url, { [key]: v * sc });
+      });
+    }
+
+    // Player bindings
+    $('plFile').onchange = async (e) => {
+      const f = e.target.files?.[0]; if (!f) return;
+      $('plStatus').textContent = `Загружаю и готовлю фильтры для «${f.name}»…`;
+      const buf = await f.arrayBuffer();
+      const r = await fetch('/api/player/upload', { method: 'POST', headers: {'X-Filename': encodeURIComponent(f.name)}, body: buf });
+      const j = await r.json();
+      if (j.ok) render(j); else $('plStatus').textContent = `Ошибка: ${j.error}`;
+    };
+    $('plPlay').onclick = () => post('/api/player', { playing: !(st?.player?.playing) });
+    $('plStop').onclick = () => post('/api/player', { stop: true });
+    $('plTestChair').onclick = () => post('/api/player', { test: 'chair_slam' });
+    $('plTestL').onclick = () => post('/api/player', { test: 'left' });
+    $('plTestR').onclick = () => post('/api/player', { test: 'right' });
+    $('plLoop').onchange = (e) => post('/api/player', { loop: e.target.checked });
+    $('plMode').onchange = (e) => post('/api/player', { mode: e.target.value });
+    $('plRoute').onchange = (e) => post('/api/player', { route: e.target.value });
+    $('plSeek').addEventListener('pointerdown', () => dragging = true);
+    $('plSeek').addEventListener('change', (e) => { dragging = false; post('/api/player', { seek: Number(e.target.value) }); });
+    bindR('plHap', 'plHapVal', '/api/player', 'haptic_gain', 0.01, '%');
+    bindR('plAud', 'plAudVal', '/api/player', 'audio_gain', 0.01, '%');
+    bindR('plBal', 'plBalVal', '/api/player', 'balance', 0.01, '%');
+
+    // Engine bindings
+    $('enDemo').onclick = () => post('/api/engine', { action: 'demo' });
+    $('enStop').onclick = () => post('/api/engine', { action: 'stop' });
+    $('enGUp').onclick = () => post('/api/engine', { action: 'gear_up' });
+    $('enGDown').onclick = () => post('/api/engine', { action: 'gear_down' });
+    $('enPreset').onchange = (e) => post('/api/engine', { preset_id: e.target.value });
+    $('enChair').onchange = (e) => post('/api/engine', { chair_mode: e.target.checked });
+    $('enReqCl').onchange = (e) => post('/api/engine', { require_clutch: e.target.checked });
+    const hold = (id, dFn, uFn) => {
+      const b = $(id);
+      b.addEventListener('pointerdown', (e) => { e.preventDefault(); dFn(); });
+      b.addEventListener('pointerup', (e) => { e.preventDefault(); uFn(); });
+      b.addEventListener('pointercancel', uFn);
+      b.addEventListener('pointerleave', uFn);
+    };
+    hold('enKey', () => post('/api/engine', { action: 'key_down' }), () => post('/api/engine', { action: 'key_up' }));
+    hold('enClutchBtn', () => post('/api/engine', { web_clutch: 1 }), () => post('/api/engine', { web_clutch: 0 }));
+    hold('enGasBtn', () => post('/api/engine', { web_throttle: 1 }), () => post('/api/engine', { web_throttle: 0 }));
+    bindR('enKnk', 'enKnkVal', '/api/engine', 'knock_level', 0.01, '%');
+    bindR('enRat', 'enRatVal', '/api/engine', 'rattle_level', 0.01, '%');
+    bindR('enFly', 'enFlyVal', '/api/engine', 'flywheel_scale', 0.01, '%');
+    bindR('enHap', 'enHapVal', '/api/engine', 'haptic_gain', 0.01, '%');
+    bindR('enAud', 'enAudVal', '/api/engine', 'audio_gain', 0.01, '%');
+    bindR('enClS', 'enClSVal', '/api/engine', 'clutch_stiffness', 0.01, '%');
+    bindR('enGaS', 'enGaSVal', '/api/engine', 'gas_stiffness', 0.01, '%');
+
+    // Knock bindings
+    $('knListen').onclick = () => post('/api/knock', { listening: !(st?.knock?.listening) });
+    $('knTest').onclick = () => post('/api/knock', { action: 'test' });
+    $('knMode').onchange = (e) => post('/api/knock', { mode: e.target.value });
+    $('knSensor').onchange = (e) => post('/api/knock', { sensor: e.target.value });
+    $('knMic').onchange = (e) => post('/api/knock', { mic_idx: Number(e.target.value) });
+    $('knChair').onchange = (e) => post('/api/knock', { chair_sync: e.target.checked });
+    bindR('knSens', 'knSensVal', '/api/knock', 'sensitivity', 0.01, '%');
+    bindR('knHap', 'knHapVal', '/api/knock', 'haptic_gain', 0.01, '%');
+    bindR('knAud', 'knAudVal', '/api/knock', 'audio_gain', 0.01, '%');
+    bindR('knBlk', 'knBlkVal', '/api/knock', 'blank_ms', 1, ' мс');
+
+    // Physical-code keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      const tag = (e.target?.tagName || '').toUpperCase();
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.repeat) return;
+      if (st?.tab === 'engine') {
+        if (e.code === 'KeyK') post('/api/engine', { action: 'key_down' });
+        else if (e.code === 'KeyC') post('/api/engine', { web_clutch: 1 });
+        else if (e.code === 'KeyW') post('/api/engine', { web_throttle: 1 });
+        else if (e.code === 'KeyX') post('/api/engine', { action: 'stop' });
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      if (st?.tab === 'engine') {
+        if (e.code === 'KeyK') post('/api/engine', { action: 'key_up' });
+        else if (e.code === 'KeyC') post('/api/engine', { web_clutch: 0 });
+        else if (e.code === 'KeyW') post('/api/engine', { web_throttle: 0 });
+      }
+    });
+
+    async function poll() {
+      try {
+        const r = await fetch('/api/status');
+        const j = await r.json();
+        if (j.ok) render(j);
+      } catch {}
+    }
+    poll();
+    setInterval(poll, 220);
+  </script>
+</body>
+</html>
