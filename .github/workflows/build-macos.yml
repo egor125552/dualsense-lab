@@ -34,7 +34,7 @@ jobs:
 
       - name: Verify Python modules import cleanly
         run: |
-          python3 -c "import numpy, scipy, sounddevice, hid, dualsense_hid, lab_server; print('ALL IMPORTS OK')"
+          python3 -c "import numpy, scipy, sounddevice, hid, dualsense_hid, lab_worker, lab_server; print('ALL IMPORTS OK')"
 
       - name: Build DualSense Lab.app with PyInstaller
         run: |
@@ -46,6 +46,7 @@ jobs:
             --osx-bundle-identifier "com.egor.dualsenselab" \
             --add-data "index.html:." \
             --hidden-import hid \
+            --hidden-import lab_worker \
             --collect-all sounddevice \
             --collect-all hid \
             lab_server.py
