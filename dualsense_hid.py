@@ -124,6 +124,10 @@ class DualSenseHID:
         self.left_block = trig_off()
         self.right_block = trig_off()
         self.led_rgb = (30, 140, 255)
+        self.rumble_enable = True  # True = Direct USB HID motors (0..255); False = 4ch Audio Haptics
+        self.motor_left = 0
+        self.motor_right = 0
+        self._need_release_audio = False
         self._last_sent = None
         self._last_write = 0.0
 
@@ -208,8 +212,11 @@ class DualSenseHID:
                 try:
                     rep = bytearray(48)
                     rep[0] = 0x02
-                    rep[1] = 0x0F
+                    # Release rumble cleanly without latching bit 0x02 so USB audio haptics stay unlocked!
+                    rep[1] = 0x0D  # 0x01 (zero motors) | 0x04 (R2) | 0x08 (L2)
                     rep[2] = 0x04
+                    rep[3] = 0
+                    rep[4] = 0
                     rep[11:22] = trig_off()
                     rep[22:33] = trig_off()
                     rep[45], rep[46], rep[47] = 0, 100, 255
@@ -233,14 +240,32 @@ class DualSenseHID:
             self.connected = False
             self._close_dev(send_reset=was_conn)
 
-    def set_output(self, left_block, right_block, rgb):
+    def set_rumble_mode(self, enable_hid_rumble: bool):
+        with self.lock:
+            new_val = bool(enable_hid_rumble)
+            if self.rumble_enable and not new_val:
+                # Hand actuator ownership back to 4ch USB Audio haptics cleanly!
+                self._need_release_audio = True
+            self.rumble_enable = new_val
+            if not new_val:
+                self.motor_left = 0
+                self.motor_right = 0
+            self._last_sent = None
+
+    def set_output(self, left_block, right_block, rgb, motor_left: int = 0, motor_right: int = 0):
         with self.lock:
             self.left_block = bytes(left_block)
             self.right_block = bytes(right_block)
             self.led_rgb = (int(rgb[0]) & 0xFF, int(rgb[1]) & 0xFF, int(rgb[2]) & 0xFF)
+            if self.rumble_enable:
+                self.motor_left = max(0, min(255, int(motor_left)))
+                self.motor_right = max(0, min(255, int(motor_right)))
+            else:
+                self.motor_left = 0
+                self.motor_right = 0
 
     def reset_triggers(self):
-        self.set_output(trig_off(), trig_off(), (30, 140, 255))
+        self.set_output(trig_off(), trig_off(), (30, 140, 255), 0, 0)
 
     def _parse(self, data: bytes, now: float):
         if not data or len(data) < 28 or data[0] != 0x01:
@@ -312,14 +337,31 @@ class DualSenseHID:
                     if pkt:
                         self._parse(pkt, now)
 
-                    cur_state = (self.left_block, self.right_block, self.led_rgb)
-                    need_write = (cur_state != self._last_sent and (now - self._last_write) >= 0.035) or (
-                        (now - self._last_write) >= 0.45
+                    cur_state = (self.left_block, self.right_block, self.led_rgb, self.rumble_enable, self.motor_left, self.motor_right)
+                    min_dt = 0.018 if (self.rumble_enable and (self.motor_left > 0 or self.motor_right > 0)) else 0.032
+                    need_write = (
+                        self._need_release_audio
+                        or (cur_state != self._last_sent and (now - self._last_write) >= min_dt)
+                        or ((now - self._last_write) >= 0.35)
                     )
                     if need_write:
                         rep = bytearray(48)
                         rep[0] = 0x02
-                        rep[1] = 0x0C  # triggers only (keeps 4ch CoreAudio/WASAPI HD haptics active!)
+                        if self._need_release_audio:
+                            # Release legacy rumble back to 4ch USB audio haptics (bit 0x01 only, bit 0x02 = 0!)
+                            rep[1] = 0x0D
+                            rep[3] = 0
+                            rep[4] = 0
+                            self._need_release_audio = False
+                        elif self.rumble_enable:
+                            # Full hardware DualSense USB HID rumble + adaptive triggers!
+                            rep[1] = 0x0F  # 0x01 | 0x02 (rumble) | 0x04 (R2) | 0x08 (L2)
+                            rep[3] = self.motor_right  # sharp high-freq motor (0..255)
+                            rep[4] = self.motor_left   # heavy low-freq motor (0..255)
+                            rep[39] = 0x04             # COMPATIBLE_VIBRATION2 (enhanced PS5 motor punch!)
+                        else:
+                            # Triggers + lightbar ONLY — keeps 4ch CoreAudio/WASAPI HD haptics active!
+                            rep[1] = 0x0C
                         rep[2] = 0x04  # lightbar
                         rep[11:22] = self.right_block
                         rep[22:33] = self.left_block

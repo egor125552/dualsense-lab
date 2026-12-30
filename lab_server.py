@@ -25,7 +25,7 @@ import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-APP_VERSION = "2.0.1"
+APP_VERSION = "2.1.0"
 GITHUB_REPO = "egor125552/dualsense-lab"
 IS_MAC = platform.system() == "Darwin"
 HOST = "127.0.0.1"
@@ -111,6 +111,7 @@ class WorkerSupervisor:
 
         # Preserved user state across worker restarts
         self.desired_tab = "player"
+        self.desired_vibe_mode = None
         self.player_prefs = {}
         self.engine_prefs = {}
         self.knock_prefs = {}
@@ -313,6 +314,8 @@ class WorkerSupervisor:
     def _restore_state_to_worker(self):
         try:
             self._raw_request("POST", "/api/tab", {"tab": self.desired_tab}, timeout=1.0)
+            if self.desired_vibe_mode:
+                self._raw_request("POST", "/api/vibe_mode", {"vibe_mode": self.desired_vibe_mode}, timeout=1.5)
             if self.player_prefs:
                 self._raw_request("POST", "/api/player", self.player_prefs, timeout=1.0)
             if self.engine_prefs:
@@ -476,6 +479,8 @@ class WorkerSupervisor:
 
         if path == "/api/tab":
             self.desired_tab = str(d.get("tab", self.desired_tab))
+        elif path == "/api/vibe_mode":
+            self.desired_vibe_mode = str(d.get("vibe_mode", "hid_rumble"))
         elif path == "/api/player":
             for k in ("haptic_gain", "audio_gain", "balance", "mode", "full_power", "trigger_mode", "trigger_strength", "route", "loop"):
                 if k in d:

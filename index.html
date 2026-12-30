@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>DualSense Lab v2.0.1 — 3 в 1 (Виброплеер, Трактор, Реактор стука)</title>
+  <title>DualSense Lab v2.1.0 — 3 в 1 (Виброплеер, Трактор, Реактор стука)</title>
   <style>
     :root {
       color-scheme: dark;
@@ -87,11 +87,20 @@
 </head>
 <body>
   <header class="card">
-    <h1>DualSense Lab <span id="verTitle" style="font-size:16px;color:var(--accent)">v2.0.1</span></h1>
+    <h1>DualSense Lab <span id="verTitle" style="font-size:16px;color:var(--accent)">v2.1.0</span></h1>
     <p id="devInfo" class="muted">Подключение к DualSense…</p>
     <p id="updInfo" class="muted">Проверка обновлений…</p>
     <div id="warnBox" class="alert" hidden></div>
     <div id="updBox" class="upd-box" hidden></div>
+    <div class="row">
+      <button id="btnTestVibe" type="button" class="primary">Тест вибрации (проверить джойстик!)</button>
+      <label>Способ вибрации
+        <select id="selVibeMode">
+          <option value="hid_rumble">Прямая USB HID вибрация моторов (работает сразу на всех MacBook!)</option>
+          <option value="audio_4ch">4-канальный HD-звук CoreAudio (нужен Quadraphonic в Audio-MIDI)</option>
+        </select>
+      </label>
+    </div>
     <div class="row">
       <button id="btnRescan" type="button">Переподключить DualSense и звук</button>
       <button id="btnCheckUpd" type="button">Проверить обновление</button>
@@ -327,13 +336,15 @@
       st = s;
       switchTabUI(s.tab);
       if (s.appVersion) $('verTitle').textContent = `v${s.appVersion}`;
+      if (!dragging && s.vibeMode) $('selVibeMode').value = s.vibeMode;
+      const modeLbl = s.vibeMode === 'hid_rumble' ? 'Прямые USB-моторы (HID)' : '4-канальный HD-звук';
       const dsTxt = s.reconnecting
         ? 'переподключаю аудио и DualSense…'
-        : (s.dualsenseConnected ? s.dualsenseName : 'не подключён (работают динамики Mac; подключите USB-кабель для вибрации)');
+        : (s.dualsenseConnected ? `${modeLbl} — работает` : 'не подключён (подключите по USB)');
       const hidTxt = s.hidConnected
         ? 'подключены'
         : (s.hidBluetoothOnly ? 'подключён по Bluetooth (нужен USB-кабель)' : (s.hidError || 'отключены'));
-      $('devInfo').textContent = `ОС: ${s.platform} | Вибрация DualSense (4 кан.): ${dsTxt} | Курки и IMU (USB HID): ${hidTxt} | Динамики: ${s.speakerName}`;
+      $('devInfo').textContent = `ОС: ${s.platform} | Вибрация DualSense: ${dsTxt} | Курки и IMU (USB HID): ${hidTxt} | Динамики: ${s.speakerName}`;
 
       if (s.update) {
         $('updInfo').textContent = `Обновления: ${s.update.status}`;
@@ -437,6 +448,8 @@
     for (const t of ['player', 'engine', 'knock']) {
       $('tab-' + t).onclick = () => post('/api/tab', { tab: t });
     }
+    $('btnTestVibe').onclick = () => post('/api/test_vibe');
+    $('selVibeMode').onchange = (e) => post('/api/vibe_mode', { vibe_mode: e.target.value });
     $('btnRescan').onclick = () => { lastMicKey = ''; post('/api/rescan'); };
     $('btnCheckUpd').onclick = () => post('/api/update/check');
     $('btnInstallUpd').onclick = () => post('/api/update/install');

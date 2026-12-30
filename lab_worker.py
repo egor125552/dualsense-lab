@@ -288,12 +288,14 @@ class MusicPlayerModule:
         self.test_buf = None
         self.test_pos = 0
 
-        # Real-time beat/bass trackers for jumping triggers & RGB lightbar
+        # Real-time beat/bass trackers for jumping triggers, RGB & USB HID motors
         self.beat_l = 0.0
         self.beat_r = 0.0
         self.beat_avg = 0.0
         self.beat_kick = 0.0
         self.beat_phase = 0
+        self.rumble_l = 0
+        self.rumble_r = 0
 
     def load_path(self, filename: str, filepath: str, start_pos: int = 0, autoplay: bool = True):
         arr = decode_audio_file_to_stereo_48k(filepath)
@@ -351,9 +353,12 @@ class MusicPlayerModule:
                     self.beat_l = min(1.0, el * 1.3)
                     self.beat_r = min(1.0, er * 1.3)
                     self.beat_kick = min(1.0, max(el, er) * 1.4)
+                    self.rumble_l = min(255, int(round(el * 380.0)))
+                    self.rumble_r = min(255, int(round(er * 380.0)))
                 else:
                     self.test_buf = None
                     self.beat_l = self.beat_r = self.beat_kick = 0.0
+                    self.rumble_l = self.rumble_r = 0
             elif self.playing and self.audio is not None and self.total > 0:
                 p = self.pos
                 rem = self.total - p
@@ -365,6 +370,7 @@ class MusicPlayerModule:
                     else:
                         self.playing = False
                         self.beat_l = self.beat_r = self.beat_kick = 0.0
+                        self.rumble_l = self.rumble_r = 0
                         return hap, aud
                 k = min(n, rem)
                 hsrc = self.hmap.get(self.mode, self.audio)[p:p + k]
@@ -376,7 +382,7 @@ class MusicPlayerModule:
                 aud[:k] = self.audio[p:p + k] * self.audio_gain
                 self.pos = p + k
 
-                # Track real-time bass energy for beat-jumping triggers & RGB!
+                # Track real-time bass energy for beat-jumping triggers, RGB & USB HID motors!
                 bsrc = self.hmap.get("bass", hsrc)[p:p + k]
                 el = float(np.sqrt(np.mean(bsrc[:, 0] ** 2) + 1e-12))
                 er = float(np.sqrt(np.mean(bsrc[:, 1] ** 2) + 1e-12))
@@ -389,10 +395,18 @@ class MusicPlayerModule:
                 else:
                     self.beat_kick *= 0.80
                 self.beat_avg = self.beat_avg * 0.90 + em * 0.10
+
+                hl_rms = float(np.sqrt(np.mean(hap[:k, 0] ** 2) + 1e-12))
+                hr_rms = float(np.sqrt(np.mean(hap[:k, 1] ** 2) + 1e-12))
+                mul = 1.25 if self.full_power else 0.92
+                self.rumble_l = min(255, int(round((hl_rms * 290.0 + self.beat_kick * 130.0) * mul)))
+                self.rumble_r = min(255, int(round((hr_rms * 230.0 + self.beat_kick * 110.0) * mul)))
             else:
                 self.beat_l *= 0.75
                 self.beat_r *= 0.75
                 self.beat_kick *= 0.75
+                self.rumble_l = 0
+                self.rumble_r = 0
         return hap, aud
 
     def compute_hid_output(self):
@@ -597,6 +611,8 @@ class EngineSimModule:
         self.glow_phase = 0.0
         self.last_fire = [False] * 8
         self.hap_level = 0.0
+        self.rumble_l = 0
+        self.rumble_r = 0
         self.apply_preset("mtz_diesel")
 
     def apply_preset(self, pid: str):
@@ -957,6 +973,16 @@ class EngineSimModule:
                 hr = _drive_haptics(hbody * (0.65 - 0.35 * rk) + sfx_s.astype(np.float32) * 1.2, drv, self.full_power)
             hap = np.stack([hl, hr], axis=1).astype(np.float32)
             self.hap_level = float(np.sqrt(np.mean(hl * hl) + 1e-12))
+            if self.state == "off" and abs(self.omega) < 0.5 and not self.events:
+                self.rumble_l = 0
+                self.rumble_r = 0
+            else:
+                k_rms = float(np.sqrt(np.mean(knk_s * knk_s) + 1e-12))
+                r_rms = float(np.sqrt(np.mean(rat_s * rat_s) + 1e-12))
+                mul = 1.25 if self.full_power else 0.92
+                st_extra = 140.0 if self.state == "cranking" else 0.0
+                self.rumble_l = min(255, int(round((self.hap_level * 300.0 + st_extra * 0.7) * mul)))
+                self.rumble_r = min(255, int(round((k_rms * 260.0 + r_rms * 290.0 + st_extra) * mul)))
             return hap, aud
 
     def compute_hid_output(self):
@@ -1134,6 +1160,8 @@ class KnockReactorModule:
         self.scheduled = []
         self.last_out_t = 0.0
         self.out_rms = 0.0
+        self.rumble_l = 0
+        self.rumble_r = 0
         self.mic_level = 0.0
         self.imu_level = 0.0
         self.last_knock_t = 0.0
@@ -1312,7 +1340,11 @@ class KnockReactorModule:
                 h[:k] += self._v_ring[:k]
                 self._v_pos = 0
         out = _drive_haptics(h, self.haptic_gain * 1.35, self.full_power)
-        self.out_rms = float(np.sqrt(np.mean(out * out) + 1e-12))
+        rl = float(np.sqrt(np.mean(out[:, 0] ** 2) + 1e-12))
+        rr = float(np.sqrt(np.mean(out[:, 1] ** 2) + 1e-12))
+        self.out_rms = float(max(rl, rr))
+        self.rumble_l = min(255, int(round(rl * 360.0))) if rl > 0.01 else 0
+        self.rumble_r = min(255, int(round(rr * 360.0))) if rr > 0.01 else 0
         return out
 
     def render_aud(self, n: int):
@@ -1365,6 +1397,9 @@ class LabWorkerEngine:
     def __init__(self, parent_pid: int = 0):
         self.parent_pid = parent_pid
         self.active_tab = "player"
+        # On macOS, Direct USB HID Rumble works 100% out of the box without Audio-MIDI Quadraphonic setup!
+        self.vibe_mode = "hid_rumble" if IS_MAC else "audio_4ch"
+        self._quick_test_until = 0.0
         self.player = MusicPlayerModule()
         self.engine = EngineSimModule()
         self.knock = KnockReactorModule()
@@ -1399,9 +1434,23 @@ class LabWorkerEngine:
             on_imu_jerk=self._on_imu,
             on_disconnect=self._on_hid_disconnect,
         )
+        self.hid.set_rumble_mode(self.vibe_mode == "hid_rumble")
         self.rescan_devices()
         self._ctrl_th = threading.Thread(target=self._ctrl_loop, daemon=True)
         self._ctrl_th.start()
+
+    def set_vibe_mode(self, mode: str):
+        if mode not in ("hid_rumble", "audio_4ch"):
+            return
+        if mode != self.vibe_mode:
+            self.vibe_mode = mode
+            self.hid.set_rumble_mode(mode == "hid_rumble")
+            self.rescan_devices(self.mic_idx)
+
+    def trigger_quick_test(self):
+        self._quick_test_until = time.monotonic() + 0.75
+        if self.vibe_mode == "audio_4ch":
+            self.player.trigger_test("chair_slam")
 
     def _on_hid_disconnect(self):
         with self._stream_lock:
@@ -1514,19 +1563,22 @@ class LabWorkerEngine:
                     if dead:
                         self._on_hid_disconnect()
 
-            if self.active_tab == "engine":
+            if now < self._quick_test_until:
+                tt = trig_vib_zones([8, 8, 8, 8, 8, 8, 8, 8, 0, 0], 40)
+                self.hid.set_output(tt, tt, (255, 80, 10), 255, 255)
+            elif self.active_tab == "engine":
                 if not self.hid.cross and self.engine.starter_held:
                     self.engine.release_starter()
                 tl, tr, rgb = self.engine.compute_hid_output()
-                self.hid.set_output(tl, tr, rgb)
+                self.hid.set_output(tl, tr, rgb, self.engine.rumble_l, self.engine.rumble_r)
             elif self.active_tab == "knock":
                 self.knock.tick()
                 tl, tr, rgb = self.knock.compute_hid_output()
-                self.hid.set_output(tl, tr, rgb)
+                self.hid.set_output(tl, tr, rgb, self.knock.rumble_l, self.knock.rumble_r)
             else:
                 tl, tr, rgb = self.player.compute_hid_output()
-                self.hid.set_output(tl, tr, rgb)
-            time.sleep(0.025)
+                self.hid.set_output(tl, tr, rgb, self.player.rumble_l, self.player.rumble_r)
+            time.sleep(0.020)
 
     def _stop_streams(self):
         with self._stream_lock:
@@ -1637,7 +1689,8 @@ class LabWorkerEngine:
 
     def _start_streams(self):
         with self._stream_lock:
-            if self.ds_idx is not None:
+            want_ds_audio = (self.vibe_mode == "audio_4ch") or (self.player.route == "dualsense_all")
+            if self.ds_idx is not None and want_ds_audio:
                 def ds_cb(outdata, frames, ti, st):
                     self._ds_last_cb = time.monotonic()
                     outdata.fill(0)
@@ -1676,12 +1729,21 @@ class LabWorkerEngine:
                     has_ds = (self.ds_stream is not None)
                     n48 = frames if self.spk_sr == SR else max(1, int(round(frames * SR / self.spk_sr)))
                     if tab == "knock":
+                        if not has_ds:
+                            # Drive knock haptic envelopes & USB HID rumble motors when ds_stream is off!
+                            self.knock.render_hap(n48)
                         outdata[:, :] = _resample_block(self.knock.render_aud(n48), frames)
                         return
                     if tab == "player":
-                        if self.player.route != "both":
-                            return
-                        outdata[:, :] = _resample_block(self.player.render_spk(n48, has_ds=has_ds), frames)
+                        if has_ds:
+                            if self.player.route != "both":
+                                return
+                            outdata[:, :] = _resample_block(self.player.render_spk(n48, has_ds=True), frames)
+                        else:
+                            # Drive player DSP + beat triggers + USB HID rumble motors cleanly!
+                            _, aud = self.player.render(n48)
+                            if self.player.route == "both":
+                                outdata[:, :] = _resample_block(aud, frames)
                         return
                     if tab == "engine":
                         if has_ds:
@@ -1731,7 +1793,9 @@ class LabWorkerEngine:
             "ok": True,
             "platform": platform.system(),
             "tab": self.active_tab,
-            "dualsenseConnected": self.ds_stream is not None,
+            "vibeMode": self.vibe_mode,
+            "dualsenseConnected": (self.hid.connected if self.vibe_mode == "hid_rumble" else self.ds_stream is not None),
+            "dualsenseAudioActive": self.ds_stream is not None,
             "dualsenseName": self.ds_name,
             "dualsenseError": self.ds_error,
             "volBoost": self.vol_boost_info,
@@ -1799,6 +1863,10 @@ class WorkerHTTPHandler(BaseHTTPRequestHandler):
                 )
             elif p == "/api/tab":
                 WORKER_ENGINE.set_tab(str(d.get("tab", "player")))
+            elif p == "/api/vibe_mode":
+                WORKER_ENGINE.set_vibe_mode(str(d.get("vibe_mode", "hid_rumble")))
+            elif p == "/api/test_vibe":
+                WORKER_ENGINE.trigger_quick_test()
             elif p == "/api/rescan":
                 WORKER_ENGINE.hid.connect()
                 WORKER_ENGINE.rescan_devices(d.get("mic_idx"))
